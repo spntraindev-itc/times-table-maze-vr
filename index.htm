@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Times Table Maze VR</title>
+<meta name="claude:search" content="A WebXR virtual reality game for Meta Quest that teaches the multiplication tables from 2 to 20. Players pick a numbered door, then travel through a sunset hedge maze by shooting the correct answer out of three floating targets with their controller. Each journey has twelve questions in order or random, three difficulty levels, and a leaderboard of names, total scores and best times. It also plays on a normal screen with a mouse, like a maths quiz shooting gallery.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b2a30;--ink:#fdf6e3;--sun:#f4b860;--teal:#1f6f78;--deep:#174a50;--hot:#ff5a4e;--card:rgba(8,30,34,.9)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 "Baloo 2",system-ui,sans-serif;overflow:hidden}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#stage{position:fixed;inset:0;display:block;width:100%;height:100%;touch-action:none}
+#menuBtn{position:fixed;top:14px;left:14px;min-height:44px;padding:0 18px;border-radius:22px;border:1px solid rgba(244,184,96,.5);background:var(--card);font-weight:700}
+#menu{position:fixed;inset:0;display:grid;place-items:center;padding:16px;overflow:auto;background:linear-gradient(rgba(11,42,48,.35),rgba(11,42,48,.55))}
+#menu[hidden],#menuBtn[hidden]{display:none}
+.card{width:min(1000px,100%);background:var(--card);border:1px solid rgba(244,184,96,.35);border-radius:24px;padding:clamp(18px,3vw,34px);display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(20px,3vw,36px)}
+@media(max-width:780px){.card{grid-template-columns:minmax(0,1fr)}}
+h1{font-size:clamp(34px,5vw,50px);line-height:1.05;margin:0 0 8px;color:var(--sun);font-weight:800}
+h2{font-size:22px;margin:0 0 8px;color:var(--sun)}
+.lead{margin:0 0 18px;max-width:60ch;opacity:.92}
+label,.lab{display:block;font-weight:700;margin:12px 0 6px}
+#name{width:100%;min-height:48px;font-size:18px;padding:6px 14px;border-radius:14px;border:2px solid rgba(253,246,227,.25);background:#0e363d}
+.seg{display:flex;flex-wrap:wrap;gap:8px}
+.seg button{flex:1 1 0;min-height:46px;border-radius:14px;border:2px solid rgba(253,246,227,.2);background:var(--deep);font-weight:700}
+.seg button[aria-pressed=true]{background:var(--sun);color:#0b2a30;border-color:#fff3c4}
+.hint{font-size:14px;opacity:.8;margin:8px 0 0}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.actions button{flex:1 1 180px;min-height:54px;border-radius:16px;font-size:19px;font-weight:800;border:2px solid var(--sun);background:transparent}
+.actions .primary{background:var(--sun);color:#0b2a30}
+.actions button:disabled{opacity:.45;cursor:not-allowed}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-weight:700;opacity:.7;padding:4px 6px;border-bottom:1px solid rgba(253,246,227,.2)}
+td{padding:6px;border-bottom:1px solid rgba(253,246,227,.08)}
+td:nth-child(n+3),th:nth-child(n+3){text-align:right}
+tbody tr:first-child td{color:var(--sun);font-weight:800}
+ol{margin:0;padding-left:20px}
+ol li{margin:4px 0}
+.howto{margin-top:20px}
+</style>
+<canvas id="stage" aria-label="3D times table maze"></canvas>
+<button id="menuBtn" hidden>Menu</button>
+<section id="menu">
+  <div class="card">
+    <div>
+      <h1>Times Table Maze</h1>
+      <p class="lead">Pick a door from 2 to 20 and blast your way through a 12-question hedge maze. Shoot the right answer to move on. A wrong shot shows you the answer and brings a fresh question.</p>
+      <label for="name">Your name</label>
+      <input id="name" maxlength="16" autocomplete="off" placeholder="Type your name">
+      <div class="lab" id="modeLab">Question order</div>
+      <div class="seg" id="modeSeg" role="group" aria-labelledby="modeLab">
+        <button data-v="order">In order</button><button data-v="random">Random</button>
+      </div>
+      <div class="lab" id="diffLab">Difficulty</div>
+      <div class="seg" id="diffSeg" role="group" aria-labelledby="diffLab">
+        <button data-v="easy">Easy</button><button data-v="medium">Medium</button><button data-v="hard">Hard</button>
+      </div>
+      <p class="hint" id="diffHint"></p>
+      <div class="actions">
+        <button id="vrBtn" class="primary" disabled>Checking VR…</button>
+        <button id="screenBtn" disabled>Play on screen</button>
+      </div>
+      <p class="hint" id="vrNote">Loading the 3D world…</p>
+    </div>
+    <div>
+      <h2>Leaderboard</h2>
+      <table>
+        <thead><tr><th>#</th><th>Name</th><th>Total</th><th>Best time</th><th>Games</th></tr></thead>
+        <tbody id="boardBody"></tbody>
+      </table>
+      <p class="hint" id="boardNote"></p>
+      <div class="howto">
+        <h2>How to play</h2>
+        <ol>
+          <li>On Quest 2, press <b>Enter VR</b>. Point a controller and pull the <b>trigger</b> to shoot.</li>
+          <li>Set order and difficulty on the console in front of you, then shoot a door.</li>
+          <li>Twelve questions stand between you and the finish. Fast answers and streaks of 3+ earn bonus points.</li>
+          <li>On a screen: drag to look, click to shoot, or press 1, 2, 3 for left, middle, right.</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+
+const $ = id => document.getElementById(id);
+const DIFF = {
+  easy:   {label:'Easy',   pts:10, limit:0,  range:10, drift:0, hint:'Multipliers 1–10, no timer, answers spread apart. 10 points per answer.'},
+  medium: {label:'Medium', pts:20, limit:15, range:12, drift:0, hint:'Multipliers 1–12, 15 seconds per question, closer answers. 20 points per answer.'},
+  hard:   {label:'Hard',   pts:30, limit:10, range:12, drift:1, hint:'Multipliers 1–12, 10 seconds per question, tricky answers on moving targets. 30 points per answer.'}
+};
+const S = {mode:'order', diff:'easy', busy:false};
+try { const s = JSON.parse(localStorage.getItem('mtq-settings') || '{}');
+  if (s.mode in {order:1,random:1}) S.mode = s.mode;
+  if (s.diff in DIFF) S.diff = s.diff;
+  if (typeof s.name === 'string') $('name').value = s.name.slice(0,16);
+} catch {}
+const saveSettings = () => { try { localStorage.setItem('mtq-settings', JSON.stringify({mode:S.mode, diff:S.diff, name:$('name').value})) } catch {} };
+const playerName = () => ($('name').value.trim() || 'Player').slice(0,16);
+
+/* ---------- helpers ---------- */
+if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function(x,y,w,h){ this.rect(x,y,w,h) };
+const now = () => performance.now()/1000;
+const randInt = (a,b) => a + Math.floor(Math.random()*(b-a+1));
+const shuffle = a => { for (let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]] } return a };
+const ease = k => k<.5 ? 2*k*k : 1-((-2*k+2)**2)/2;
+const fmtTime = s => `${Math.floor(s/60)}:${(s%60).toFixed(1).padStart(4,'0')}`;
+const F = '"Baloo 2", system-ui, sans-serif';
+function txt(x,s,X,Y,size,color,weight=800,align='center'){ x.font=`${weight} ${size}px ${F}`; x.fillStyle=color; x.textAlign=align; x.textBaseline='middle'; x.fillText(s,X,Y) }
+function rr(x,X,Y,W,H,r){ x.beginPath(); x.roundRect(X,Y,W,H,r) }
+const hueCol = (i,n,l=55) => `hsl(${Math.round(i/n*330)} 70% ${l}%)`;
+
+/* ---------- sound ---------- */
+let ac;
+function au(){ if(!ac){ try{ ac=new (window.AudioContext||window.webkitAudioContext)() }catch{} } try{ ac?.resume() }catch{} return ac }
+function tone(f,d=.15,type='sine',v=.15,f2){ const a=au(); if(!a) return; const t=a.currentTime, o=a.createOscillator(), g=a.createGain();
+  o.type=type; o.frequency.setValueAtTime(f,t); if(f2) o.frequency.exponentialRampToValueAtTime(f2,t+d);
+  g.gain.setValueAtTime(v,t); g.gain.exponentialRampToValueAtTime(.001,t+d); o.connect(g).connect(a.destination); o.start(t); o.stop(t+d+.03) }
+const sfx = {
+  pew:()=>tone(880,.13,'square',.04,200), click:()=>tone(1200,.05,'square',.04),
+  ok:()=>{ tone(660,.12,'triangle',.2); setTimeout(()=>tone(990,.22,'triangle',.2),110) },
+  bad:()=>tone(190,.4,'sawtooth',.1,80), door:()=>tone(260,.5,'triangle',.12,620),
+  win:()=>[523,659,784,1046,1318].forEach((f,i)=>setTimeout(()=>tone(f,.32,'triangle',.18),i*130))
+};
+
+/* ---------- renderer & scene ---------- */
+await Promise.race([document.fonts.load(`800 40px ${F}`), new Promise(r=>setTimeout(r,2500))]).catch(()=>{});
+const canvas = $('stage');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth, innerHeight, false);
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+renderer.xr.setFoveation(1);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, .05, 300);
+camera.rotation.order = 'YXZ';
+camera.position.set(0,1.6,0);
+const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
+addEventListener('resize', () => { camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight,false) });
+
+function canvasTex(c){ const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy()); return t }
+function gradTex(stops){ const c=document.createElement('canvas'); c.width=4; c.height=512; const x=c.getContext('2d'); const g=x.createLinearGradient(0,0,0,512); stops.forEach(([o,col])=>g.addColorStop(o,col)); x.fillStyle=g; x.fillRect(0,0,4,512); return canvasTex(c) }
+function noiseTex(base,cols,n,size=256){ const c=document.createElement('canvas'); c.width=c.height=size; const x=c.getContext('2d'); x.fillStyle=base; x.fillRect(0,0,size,size);
+  for(let i=0;i<n;i++){ x.fillStyle=cols[i%cols.length]; x.beginPath(); x.arc(Math.random()*size,Math.random()*size,1+Math.random()*4,0,7); x.fill() }
+  const t=canvasTex(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; return t }
+
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(150,32,16), new THREE.MeshBasicMaterial({map:gradTex([[0,'#0b2a30'],[.3,'#1f6f78'],[.47,'#9fc9b8'],[.5,'#f4b860'],[.53,'#e8845a'],[1,'#3a2a22']]), side:THREE.BackSide, fog:false})));
+scene.fog = new THREE.Fog('#e3a771', 30, 110);
+scene.add(new THREE.HemisphereLight('#cfeeff','#6b4a2a',2.2));
+const sun = new THREE.DirectionalLight('#ffd9a0',2); sun.position.set(-20,30,12); scene.add(sun);
+const grassTex = noiseTex('#3d7a3f',['#356e37','#4a8a49','#2f6431'],2500); grassTex.repeat.set(60,60);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400,400), new THREE.MeshLambertMaterial({map:grassTex}));
+ground.rotation.x = -Math.PI/2; ground.position.y = -.02; scene.add(ground);
+const stoneTex = noiseTex('#d8c59b',['#c8b386','#e6d6b0','#bba274'],1600);
+const hedgeTex = noiseTex('#2f7d4a',['#246a3c','#3c9358','#1d5a32','#4aa564'],3200); hedgeTex.repeat.set(2,1);
+
+/* ---------- labels, buttons, hit targets ---------- */
+function label(w,h,draw,px=256){
+  const c=document.createElement('canvas'); c.width=Math.round(w*px); c.height=Math.round(h*px);
+  const x=c.getContext('2d'), tex=canvasTex(c);
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h), new THREE.MeshBasicMaterial({map:tex, transparent:true, fog:false}));
+  m.userData.redraw=()=>{ x.clearRect(0,0,c.width,c.height); draw(x,c.width,c.height); tex.needsUpdate=true };
+  m.userData.redraw(); return m;
+}
+const hits = new Set();
+function addHit(m,onSelect,hover,kind){ Object.assign(m.userData,{onSelect,hover,kind}); hits.add(m) }
+function dropHits(root){ root.traverse(o=>hits.delete(o)) }
+function visibleDeep(o){ while(o){ if(!o.visible) return false; o=o.parent } return true }
+function button(w,h,text,isOn,onSel,px=400){
+  let hov=false;
+  const m=label(w,h,(x,W,H)=>{ const on=isOn?.(); rr(x,5,5,W-10,H-10,H*.32); x.fillStyle=on?'#f4b860':hov?'#2c8a91':'#174a50'; x.fill();
+    x.lineWidth=7; x.strokeStyle=on?'#fff3c4':'rgba(255,243,196,.4)'; x.stroke(); txt(x,typeof text==='function'?text():text,W/2,H/2+4,H*.44,on?'#0b2a30':'#fdf6e3',800) },px);
+  addHit(m,()=>{ sfx.click(); onSel() },v=>{ hov=v; m.userData.redraw() });
+  return m;
+}
+
+/* ---------- tweens & particles ---------- */
+const tweens=[];
+const tween=(d,up,done)=>tweens.push({t:0,d,up,done});
+const wait=s=>new Promise(r=>setTimeout(r,s*1000));
+const parts=[];
+function burst(pos,color,n=50,speed=3.5){
+  const g=new THREE.BufferGeometry(), p=new Float32Array(n*3), v=[];
+  for(let i=0;i<n;i++){ p.set([pos.x,pos.y,pos.z],i*3); const d=new THREE.Vector3().randomDirection().multiplyScalar(speed*(.4+Math.random())); d.y+=1.5; v.push(d) }
+  g.setAttribute('position',new THREE.BufferAttribute(p,3));
+  const pts=new THREE.Points(g,new THREE.PointsMaterial({color,size:.1,transparent:true,fog:false,depthWrite:false}));
+  scene.add(pts); parts.push({pts,v,life:1.1});
+}
+const fade=new THREE.Mesh(new THREE.SphereGeometry(.4,16,8),new THREE.MeshBasicMaterial({color:'#000',transparent:true,opacity:0,side:THREE.BackSide,depthTest:false,fog:false}));
+fade.renderOrder=999; camera.add(fade);
+const fadeTo=(o,d=.25)=>new Promise(r=>{ const s=fade.material.opacity; tween(d,k=>fade.material.opacity=s+(o-s)*k,r) });
+
+/* ---------- controllers & aiming ---------- */
+const raycaster=new THREE.Raycaster(), rotM=new THREE.Matrix4();
+function pick(){ return raycaster.intersectObjects([...hits],false).find(h=>visibleDeep(h.object)) }
+function blaster(){
+  const g=new THREE.Group(), m1=new THREE.MeshLambertMaterial({color:'#f4b860'}), m2=new THREE.MeshLambertMaterial({color:'#174a50'});
+  const body=new THREE.Mesh(new THREE.BoxGeometry(.05,.06,.14),m1); body.position.z=.02;
+  const barrel=new THREE.Mesh(new THREE.CylinderGeometry(.014,.018,.12,12),m2); barrel.rotation.x=Math.PI/2; barrel.position.z=-.1;
+  const tip=new THREE.Mesh(new THREE.SphereGeometry(.018,12,8),new THREE.MeshBasicMaterial({color:'#7fe6ff'})); tip.position.z=-.16;
+  g.add(body,barrel,tip); return g;
+}
+const ctrls=[0,1].map(i=>{
+  const c=renderer.xr.getController(i); rig.add(c);
+  const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,-.16),new THREE.Vector3(0,0,-1)]),new THREE.LineBasicMaterial({color:'#fff3c4',transparent:true,opacity:.7}));
+  line.scale.z=10; c.add(line, blaster());
+  const dot=new THREE.Mesh(new THREE.SphereGeometry(.035,12,8),new THREE.MeshBasicMaterial({color:'#fff3c4',fog:false})); dot.visible=false; scene.add(dot);
+  Object.assign(c.userData,{line,dot});
+  c.addEventListener('connected',e=>{ c.userData.src=e.data; c.visible=true });
+  c.addEventListener('disconnected',()=>{ c.userData.src=null; c.visible=false; dot.visible=false });
+  c.addEventListener('selectstart',()=>{ aimCtrl(c); shoot(raycaster.ray.origin.clone(),pick(),c.userData.src) });
+  return c;
+});
+function aimCtrl(c){ rotM.identity().extractRotation(c.matrixWorld); raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld); raycaster.ray.direction.set(0,0,-1).applyMatrix4(rotM) }
+function shoot(origin,hit,src){
+  sfx.pew();
+  try{ src?.gamepad?.hapticActuators?.[0]?.pulse?.(.5,50) }catch{}
+  if(!hit) return;
+  const sel=hit.object.userData;
+  if(sel.kind!=='answer'){ sel.onSelect(); return }
+  const b=new THREE.Mesh(new THREE.SphereGeometry(.06,12,8),new THREE.MeshBasicMaterial({color:'#7fe6ff',fog:false}));
+  scene.add(b); const to=hit.point.clone(), d=origin.distanceTo(to);
+  tween(Math.max(.08,d/28),k=>b.position.lerpVectors(origin,to,k),()=>{ scene.remove(b); sel.onSelect() });
+}
+
+/* desktop: drag to look, click to shoot */
+let yaw=0,pitch=0,drag=null,mouseIn=false; const ndc=new THREE.Vector2();
+const setNdc=e=>{ const r=canvas.getBoundingClientRect(); ndc.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1) };
+canvas.addEventListener('pointerdown',e=>{ au(); drag={x:e.clientX,y:e.clientY,moved:0,yaw,pitch}; try{canvas.setPointerCapture(e.pointerId)}catch{} });
+canvas.addEventListener('pointermove',e=>{ setNdc(e); mouseIn=true; if(!drag) return;
+  const dx=e.clientX-drag.x, dy=e.clientY-drag.y; drag.moved=Math.max(drag.moved,Math.hypot(dx,dy));
+  yaw=drag.yaw+dx*.005; pitch=Math.max(-1.2,Math.min(1.2,drag.pitch+dy*.005)) });
+canvas.addEventListener('pointerup',e=>{ if(drag&&drag.moved<7){ setNdc(e); raycaster.setFromCamera(ndc,camera); const o=camera.getWorldPosition(new THREE.Vector3()); o.y-=.25; shoot(o,pick()) } drag=null });
+canvas.addEventListener('pointerleave',()=>{ mouseIn=false });
+addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT') return;
+  if(e.key==='Escape'){ showMenu(true); return }
+  const i='123'.indexOf(e.key);
+  if(i>=0&&M&&M.targets&&!M.locked){ const t=[...M.targets].sort((a,b)=>a.baseX-b.baseX)[i]; if(t){ sfx.pew(); t.group.userData.pick() } }
+});
+
+/* ---------- leaderboard data ---------- */
+let db=null, board=[], boardSrc='device';
+const slug=n=>n.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'player';
+function loadLocal(){ try{ return JSON.parse(localStorage.getItem('mtq-scores')||'{}')||{} }catch{ return {} } }
+function clean(r){ return {name:String(r.name||'Player').slice(0,16), total:Number(r.total)||0, games:Number(r.games)||0, best:Number(r.best)||0, bestTime:Number.isFinite(Number(r.bestTime))&&r.bestTime!==null?Number(r.bestTime):null} }
+const localBoard=()=>Object.values(loadLocal()).map(clean).sort((a,b)=>b.total-a.total).slice(0,10);
+function merge(o,name,score,time){ o=o?clean(o):{name,total:0,games:0,best:0,bestTime:null}; o.name=name; o.total+=score; o.games+=1; o.best=Math.max(o.best,score); o.bestTime=o.bestTime==null?time:Math.min(o.bestTime,time); o.updated=Date.now(); return o }
+async function saveRun(name,score,time){
+  const key=slug(name), map=loadLocal();
+  map[key]=merge(map[key],name,score,time); try{ localStorage.setItem('mtq-scores',JSON.stringify(map)) }catch{}
+  if(db){ try{ const ref=db.doc('scores/'+key); const snap=await ref.get(); await ref.set(merge(snap.exists?snap.data():null,name,score,time)); return 'shared' }catch(e){ console.warn(e) } }
+  if(boardSrc==='device'){ board=localBoard(); refreshBoards() }
+  return 'device';
+}
+function refreshBoards(){
+  const tb=$('boardBody');
+  if(!board.length){ const tr=document.createElement('tr'), td=document.createElement('td'); td.colSpan=5; td.textContent='No scores yet. Be the first!'; tr.append(td); tb.replaceChildren(tr) }
+  else tb.replaceChildren(...board.map((r,i)=>{ const tr=document.createElement('tr');
+    [i+1,r.name,r.total,r.bestTime!=null?fmtTime(r.bestTime):'—',r.games].forEach(v=>{ const td=document.createElement('td'); td.textContent=v; tr.append(td) }); return tr }));
+  $('boardNote').textContent=boardSrc==='shared'?'Shared leaderboard: everyone who opens this game sees it.':'Scores saved on this device.';
+  boardPanel?.userData.redraw();
+}
+board=localBoard();
+(async()=>{
+  let d=null; try{ d=await window.claude?.use?.('db') }catch{}
+  if(!d) return; db=d; let got=false;
+  const timer=setTimeout(()=>{ if(!got){ boardSrc='device'; board=localBoard(); refreshBoards() } },10000);
+  try{ db.collection('scores').orderBy('total','desc').limit(10).onSnapshot(s=>{ got=true; clearTimeout(timer); boardSrc='shared'; board=s.docs.map(x=>clean(x.data())); refreshBoards() },
+    ()=>{ clearTimeout(timer); db=null; boardSrc='device'; board=localBoard(); refreshBoards() }) }catch{ db=null }
+})();
+
+/* ---------- hall of doors ---------- */
+const hall=new THREE.Group(); scene.add(hall);
+const hallTex=stoneTex.clone(); hallTex.needsUpdate=true; hallTex.repeat.set(9,9);
+const hallFloor=new THREE.Mesh(new THREE.CircleGeometry(13,64),new THREE.MeshLambertMaterial({map:hallTex})); hallFloor.rotation.x=-Math.PI/2; hall.add(hallFloor);
+const ring=new THREE.Mesh(new THREE.RingGeometry(1.6,1.75,64),new THREE.MeshBasicMaterial({color:'#f4b860'})); ring.rotation.x=-Math.PI/2; ring.position.y=.01; hall.add(ring);
+const doors=[];
+function makeDoor(big,small,col,onOpen){
+  const g=new THREE.Group(), W=1.3, H=2.2, fm=new THREE.MeshLambertMaterial({color:'#efe3c6'});
+  for(const sx of[-1,1]){ const p=new THREE.Mesh(new THREE.BoxGeometry(.18,H,.3),fm); p.position.set(sx*(W/2+.09),H/2,0); g.add(p) }
+  const top=new THREE.Mesh(new THREE.BoxGeometry(W+.36,.24,.3),fm); top.position.y=H+.12; g.add(top);
+  const glow=new THREE.Mesh(new THREE.PlaneGeometry(W,H),new THREE.MeshBasicMaterial({color:'#fff1c9',fog:false})); glow.position.set(0,H/2,-.12); g.add(glow);
+  const pivot=new THREE.Group(); pivot.position.x=-W/2; g.add(pivot);
+  const lm=new THREE.MeshLambertMaterial({color:col,emissive:'#000000'});
+  const leaf=new THREE.Mesh(new THREE.BoxGeometry(W,H,.08),lm); leaf.position.set(W/2,H/2,0); pivot.add(leaf);
+  const lab=label(1.2,1.2,(x,w,h)=>{ txt(x,big,w/2,h*.42,h*(big.length>2?.36:.52),'#fffaf0'); txt(x,small,w/2,h*.83,h*.13,'#fffaf0',700) });
+  lab.position.set(0,.2,.045); leaf.add(lab);
+  const knob=new THREE.Mesh(new THREE.SphereGeometry(.06,12,8),new THREE.MeshLambertMaterial({color:'#f4b860'})); knob.position.set(W/2-.15,-.05,.07); leaf.add(knob);
+  const hover=on=>{ lm.emissive.set(on?'#4a3210':'#000000'); g.scale.setScalar(on?1.05:1) };
+  const sel=()=>{ if(S.busy) return; S.busy=true; sfx.door(); tween(.6,k=>pivot.rotation.y=-1.9*ease(k),()=>onOpen()) };
+  addHit(leaf,sel,hover); addHit(lab,sel,hover);
+  g.userData.reset=()=>{ pivot.rotation.y=0; hover(false) };
+  return g;
+}
+const tables=[...Array(19)].map((_,i)=>i+2).concat(0);
+tables.forEach((t,i)=>{
+  const upper=i>=10, j=i%10, th=(-81+j*18)*Math.PI/180, R=upper?8.5:7;
+  const d=makeDoor(t?String(t):'2–20', t?'times table':'mixed tables', t?hueCol(i,20,48):'#c9563e', ()=>startJourney(t));
+  d.position.set(Math.sin(th)*R, upper?3:0, -Math.cos(th)*R); d.rotation.y=-th;
+  if(upper){ const p=new THREE.Mesh(new THREE.BoxGeometry(1.9,.26,1.4),new THREE.MeshLambertMaterial({color:'#e9dcc0'})); p.position.y=-.13; d.add(p) }
+  hall.add(d); doors.push(d);
+});
+const title=label(7,1.5,(x,w,h)=>{ txt(x,'Choose your door',w/2,h*.38,h*.42,'#fff3c4'); txt(x,'Point a controller and pull the trigger',w/2,h*.8,h*.17,'#fff3c4',600) },180);
+title.position.set(0,6.6,-10); hall.add(title);
+
+/* console */
+const consoleG=new THREE.Group(); consoleG.position.set(0,.92,-1.15); consoleG.rotation.x=-.65; hall.add(consoleG);
+const cW=1.6, cH=.86;
+const consoleBg=label(cW,cH,(x,w,h)=>{ rr(x,6,6,w-12,h-12,40); x.fillStyle='rgba(8,30,34,.92)'; x.fill(); x.lineWidth=6; x.strokeStyle='#f4b860'; x.stroke();
+  txt(x,`Player: ${playerName()}`,w/2,h*.15,h*.1,'#f4b860');
+  txt(x,'Order',w*.13,(cH/2-.1)/cH*h,h*.075,'#fdf6e3',700); txt(x,'Level',w*.13,(cH/2+.12)/cH*h,h*.075,'#fdf6e3',700);
+  txt(x,'Leaderboard is behind you  ↻',w/2,h*.88,h*.065,'rgba(253,246,227,.75)',600) },400);
+consoleG.add(consoleBg);
+const cBtns=[];
+[['order','In order',-.12],['random','Random',.42]].forEach(([v,t,px])=>{ const b=button(.5,.15,t,()=>S.mode===v,()=>setMode(v)); b.position.set(px,.1,.005); consoleG.add(b); cBtns.push(b) });
+[['easy',-.22],['medium',.14],['hard',.5]].forEach(([v,px])=>{ const b=button(.34,.15,DIFF[v].label,()=>S.diff===v,()=>setDiff(v)); b.position.set(px,-.12,.005); consoleG.add(b); cBtns.push(b) });
+
+/* leaderboard wall */
+const boardPanel=label(3.6,2.7,(x,w,h)=>{
+  rr(x,6,6,w-12,h-12,36); x.fillStyle='rgba(8,30,34,.92)'; x.fill(); x.lineWidth=6; x.strokeStyle='#f4b860'; x.stroke();
+  txt(x,'Leaderboard',w/2,h*.09,h*.08,'#f4b860');
+  const cols=[[.08,'#','left'],[.15,'Name','left'],[.62,'Total','right'],[.8,'Best time','right'],[.93,'Games','right']], y0=h*.2, rh=h*.071;
+  cols.forEach(([cx,t,a])=>txt(x,t,w*cx,y0,h*.042,'rgba(253,246,227,.65)',700,a));
+  if(!board.length) txt(x,'No scores yet. Be the first!',w/2,h*.5,h*.055,'#fdf6e3',600);
+  board.forEach((r,i)=>{ const y=y0+rh*(i+1), c=i?'#fdf6e3':'#f4b860';
+    [[.08,String(i+1)],[.15,r.name],[.62,String(r.total)],[.8,r.bestTime!=null?fmtTime(r.bestTime):'—'],[.93,String(r.games)]].forEach(([cx,t],k)=>txt(x,t,w*cx,y,h*.05,c,i?600:800,cols[k][2])) });
+},200);
+boardPanel.position.set(0,2.1,5); boardPanel.rotation.y=Math.PI; hall.add(boardPanel);
+refreshBoards();
+
+/* ---------- settings sync ---------- */
+function syncUI(){
+  document.querySelectorAll('#modeSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.mode));
+  document.querySelectorAll('#diffSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.diff));
+  $('diffHint').textContent=DIFF[S.diff].hint;
+  cBtns.forEach(b=>b.userData.redraw()); consoleBg.userData.redraw(); saveSettings();
+}
+const setMode=v=>{ S.mode=v; syncUI() }, setDiff=v=>{ S.diff=v; syncUI() };
+document.querySelectorAll('#modeSeg button').forEach(b=>b.onclick=()=>setMode(b.dataset.v));
+document.querySelectorAll('#diffSeg button').forEach(b=>b.onclick=()=>setDiff(b.dataset.v));
+$('name').addEventListener('input',()=>{ consoleBg.userData.redraw(); saveSettings() });
+syncUI();
+
+/* ---------- maze ---------- */
+const maze=new THREE.Group(); maze.visible=false; scene.add(maze);
+const CELL=6, WH=3.2, STEPS=12;
+const wallGeo=new THREE.BoxGeometry(CELL+.6,WH,.6), hedgeMat=new THREE.MeshLambertMaterial({map:hedgeTex});
+const tileTex=stoneTex.clone(); tileTex.needsUpdate=true; tileTex.repeat.set(2,2);
+const tileMat=new THREE.MeshLambertMaterial({map:tileTex}), tileGeo=new THREE.PlaneGeometry(CELL,CELL);
+const barTex=(()=>{ const c=document.createElement('canvas'); c.width=c.height=128; const x=c.getContext('2d'); x.strokeStyle='rgba(160,240,255,.9)'; x.lineWidth=5;
+  for(let i=-128;i<256;i+=32){ x.beginPath(); x.moveTo(i,0); x.lineTo(i+128,128); x.stroke(); x.beginPath(); x.moveTo(i+128,0); x.lineTo(i,128); x.stroke() }
+  const t=canvasTex(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(3,1.6); return t })();
+let M=null;
+const cellPos=c=>new THREE.Vector3(c[0]*CELL,0,c[1]*CELL);
+const dirOf=k=>{ const a=M.cells[k], b=M.cells[k+1]; return [b[0]-a[0],b[1]-a[1]] };
+const yawOf=d=>Math.atan2(-d[0],-d[1]);
+const stand=k=>{ const d=dirOf(k); return cellPos(M.cells[k]).add(new THREE.Vector3(d[0],0,d[1]).multiplyScalar(-.8)) };
+const edgeP=k=>{ const d=dirOf(k); return cellPos(M.cells[k]).add(new THREE.Vector3(d[0],0,d[1]).multiplyScalar(CELL/2)) };
+
+function buildMaze(){
+  dropHits(maze); maze.clear();
+  const cells=[[0,0]]; let dir='N';
+  const D={N:[0,-1],E:[1,0],W:[-1,0]}, next={N:['N','E','W','N'],E:['N','E','N'],W:['N','W','N']};
+  for(let i=0;i<STEPS+1;i++){ dir=i===0?'N':next[dir][randInt(0,next[dir].length-1)]; const l=cells[cells.length-1]; cells.push([l[0]+D[dir][0],l[1]+D[dir][1]]) }
+  M.cells=cells;
+  const key=c=>c.join(','), done=new Set();
+  cells.forEach((c,i)=>{
+    const tile=new THREE.Mesh(tileGeo,tileMat); tile.rotation.x=-Math.PI/2; tile.position.copy(cellPos(c)).setY(.005); maze.add(tile);
+    const linked=[cells[i-1],cells[i+1]].filter(Boolean).map(key);
+    [[0,-1],[0,1],[1,0],[-1,0]].forEach(([dx,dz])=>{
+      const n=[c[0]+dx,c[1]+dz]; if(linked.includes(key(n))) return;
+      const ek=[key(c),key(n)].sort().join('|'); if(done.has(ek)) return; done.add(ek);
+      const w=new THREE.Mesh(wallGeo,hedgeMat); w.position.copy(cellPos(c)).add(new THREE.Vector3(dx*CELL/2,WH/2,dz*CELL/2)); if(dx) w.rotation.y=Math.PI/2; maze.add(w);
+    });
+  });
+  M.barriers=[];
+  for(let k=0;k<STEPS;k++){
+    const b=new THREE.Mesh(new THREE.PlaneGeometry(CELL,WH),new THREE.MeshBasicMaterial({map:barTex,color:'#9ff0ff',transparent:true,opacity:.55,side:THREE.DoubleSide,depthWrite:false,fog:false}));
+    b.position.copy(edgeP(k)).setY(WH/2); b.rotation.y=yawOf(dirOf(k)); maze.add(b); M.barriers.push(b);
+  }
+  const arch=new THREE.Group(), gm=new THREE.MeshLambertMaterial({color:'#f4b860',emissive:'#5a3a00'});
+  for(const sx of[-1,1]){ const p=new THREE.Mesh(new THREE.BoxGeometry(.4,WH+.8,.4),gm); p.position.set(sx*(CELL/2-.3),(WH+.8)/2,0); arch.add(p) }
+  const tb=new THREE.Mesh(new THREE.BoxGeometry(CELL,.5,.45),gm); tb.position.y=WH+.8; arch.add(tb);
+  arch.position.copy(edgeP(STEPS)); arch.rotation.y=yawOf(dirOf(STEPS)); maze.add(arch);
+}
+
+/* HUD */
+const hud=new THREE.Group(); hud.position.set(-.85,1.12,-1.35); hud.rotation.set(-.2,.5,0); hud.visible=false; rig.add(hud);
+const hudPanel=label(.8,.5,(x,w,h)=>{ if(!M) return; rr(x,4,4,w-8,h-8,30); x.fillStyle='rgba(8,30,34,.88)'; x.fill();
+  const el=M.done?M.time:(M.start?now()-M.start:0);
+  txt(x,M.table?`${M.table} times table`:'Mixed 2–20',w/2,h*.15,h*.1,'#f4b860');
+  txt(x,`Step ${Math.min(M.step+1,STEPS)} / ${STEPS}`,w*.08,h*.36,h*.095,'#fdf6e3',700,'left');
+  txt(x,`Score ${M.score}`,w*.08,h*.56,h*.12,'#fdf6e3',800,'left');
+  txt(x,`Time ${fmtTime(el)}`,w*.08,h*.76,h*.095,'#fdf6e3',700,'left');
+  if(M.streak>=2) txt(x,`Streak ${M.streak}`,w*.92,h*.36,h*.09,'#7CFFB2',800,'right');
+  const p=w*.84*(M.step/STEPS); rr(x,w*.08,h*.88,w*.84,h*.045,8); x.fillStyle='rgba(253,246,227,.2)'; x.fill(); rr(x,w*.08,h*.88,Math.max(p,1),h*.045,8); x.fillStyle='#7CFFB2'; x.fill() },400);
+hud.add(hudPanel);
+const exitBtn=button(.36,.11,'Exit to hall',null,()=>backToHall()); exitBtn.position.set(0,-.33,0); hud.add(exitBtn);
+
+/* questions */
+function makeQueue(table){
+  const n=DIFF[S.diff].range; let ms;
+  if(S.mode==='order') ms=[...Array(12)].map((_,i)=>i+1);
+  else{ ms=shuffle([...Array(n)].map((_,i)=>i+1)); while(ms.length<12) ms.push(randInt(1,n)); ms=ms.slice(0,12) }
+  let as=ms.map(()=>table||randInt(2,20));
+  if(!table&&S.mode==='order') as=as.sort((a,b)=>a-b);
+  return ms.map((b,i)=>({a:as[i],b,form:0}));
+}
+function qInfo(q){ const p=q.a*q.b;
+  if(q.form===1) return {text:`${q.b} × ${q.a} = ?`,ans:p,eq:`${q.b} × ${q.a} = ${p}`};
+  if(q.form===2) return {text:`${q.a} × ? = ${p}`,ans:q.b,eq:`${q.a} × ${q.b} = ${p}`};
+  return {text:`${q.a} × ${q.b} = ?`,ans:p,eq:`${q.a} × ${q.b} = ${p}`};
+}
+function nextVariant(q){
+  if(S.mode==='order') return {...q,form:(q.form+1)%3};
+  let b; do{ b=randInt(1,DIFF[S.diff].range) }while(b===q.b);
+  return {a:M.table||randInt(2,20),b,form:0};
+}
+function makeOptions(q,ans){
+  const {a,b}=q; let c;
+  if(q.form===2) c=[ans+1,ans-1,ans+2,ans-2,ans+3];
+  else if(S.diff==='easy') c=[ans+a,ans-a,ans+2*a,ans-2*a,ans+10,ans-10];
+  else if(S.diff==='medium') c=[ans+a,ans-a,ans+b,ans-b,ans+1,ans-1,ans+2];
+  else{ const sw=Number(String(ans).split('').reverse().join('')); c=[ans+1,ans-1,ans+10,ans-10,ans+a,ans-a,sw,ans+b] }
+  c=shuffle([...new Set(c.filter(v=>v>0&&v!==ans))]);
+  while(c.length<2){ const v=ans+randInt(-15,15); if(v>0&&v!==ans&&!c.includes(v)) c.push(v) }
+  return shuffle([ans,c[0],c[1]]);
+}
+const drawQ=(x,w,h)=>{ if(!M||!M.info) return; rr(x,6,6,w-12,h-12,46); x.fillStyle='rgba(8,30,34,.9)'; x.fill(); x.lineWidth=7; x.strokeStyle=M.flash||'#f4b860'; x.stroke();
+  txt(x,M.info.text,w/2,h*.4,h*.4,'#fdf6e3');
+  if(M.msg) txt(x,M.msg,w/2,h*.8,h*.14,M.msgCol||'#7CFFB2',700);
+  const L=DIFF[S.diff].limit; if(L&&!M.locked){ const f=Math.max(0,1-(now()-M.qStart)/L); rr(x,w*.1,h*.92,w*.8*f+1,h*.035,6); x.fillStyle=f<.3?'#ff5a4e':'#f4b860'; x.fill() } };
+function clearGate(){ if(M.gate){ dropHits(M.gate); maze.remove(M.gate); M.gate=null; M.targets=null } }
+function makeTarget(v){
+  const g=new THREE.Group(), col=new THREE.Color().setHSL(Math.random(),.6,.45);
+  const disc=new THREE.Mesh(new THREE.CylinderGeometry(.62,.62,.14,40),new THREE.MeshLambertMaterial({color:col}));
+  disc.rotation.x=Math.PI/2; g.add(disc);
+  const rim=new THREE.Mesh(new THREE.TorusGeometry(.62,.05,8,40),new THREE.MeshLambertMaterial({color:'#fff3c4'})); g.add(rim);
+  const face=label(1.05,1.05,(x,w,h)=>{ x.fillStyle='#fffaf0'; x.beginPath(); x.arc(w/2,h/2,w*.44,0,7); x.fill(); txt(x,String(v),w/2,h*.54,h*(String(v).length>2?.36:.46),'#0b2a30') });
+  face.position.z=.08; g.add(face);
+  const sel=()=>answer(v,g), hover=on=>g.scale.setScalar(on?1.12:1);
+  addHit(disc,sel,hover,'answer'); addHit(face,sel,hover,'answer');
+  g.userData.pick=sel; return g;
+}
+function showQuestion(q){
+  clearGate(); M.q=q; M.info=qInfo(q); M.locked=false; M.flash=null; M.qStart=now();
+  const k=M.step, g=new THREE.Group(); g.position.copy(edgeP(k)); g.rotation.y=yawOf(dirOf(k)); maze.add(g); M.gate=g;
+  const qp=label(3.4,1,drawQ,220); qp.position.set(0,2.6,.5); g.add(qp); M.qp=qp;
+  M.targets=makeOptions(q,M.info.ans).map((v,i)=>{ const t=makeTarget(v); const bx=(i-1)*1.85; t.position.set(bx,1.35,.75); g.add(t); return {group:t,val:v,baseX:bx,phase:Math.random()*6} });
+}
+function answer(v,grp){
+  if(!M||M.locked||M.done) return; M.locked=true;
+  const p=grp.getWorldPosition(new THREE.Vector3());
+  if(v===M.info.ans){
+    const secs=now()-M.qStart, d=DIFF[S.diff];
+    M.streak++; M.bestStreak=Math.max(M.bestStreak,M.streak);
+    const gain=d.pts+Math.max(0,Math.round((8-secs)*2))+(M.streak>=3?5:0);
+    M.score+=gain; M.correct++; M.msg=`Correct! +${gain}${M.streak>=3?'  streak bonus':''}`; M.msgCol='#7CFFB2'; M.flash='#7CFFB2'; M.qp.userData.redraw();
+    sfx.ok(); burst(p,'#7CFFB2',70);
+    M.targets.forEach(t=>{ if(t.group!==grp) tween(.3,k=>t.group.scale.setScalar(Math.max(.001,1-k))) });
+    tween(.35,k=>grp.scale.setScalar(1+.4*k));
+    const bar=M.barriers[M.step];
+    setTimeout(()=>{ if(!M) return; burst(bar.getWorldPosition(new THREE.Vector3()),'#9ff0ff',60,2);
+      tween(.4,k=>bar.material.opacity=.55*(1-k),()=>bar.visible=false); clearGate(); advance() },650);
+  } else wrong(p,grp,`Not quite: ${M.info.eq}. New question!`);
+}
+function wrong(p,grp,msg){
+  M.wrong++; M.streak=0; M.msg=msg; M.msgCol='#ffb3ad'; M.flash='#ff5a4e'; M.qp.userData.redraw(); sfx.bad();
+  if(p) burst(p,'#ff5a4e',45);
+  if(grp){ const bx=grp.position.x; tween(.45,k=>grp.position.x=bx+Math.sin(k*28)*.12*(1-k)) }
+  const run=M;
+  setTimeout(()=>{ if(M!==run||M.done) return; M.queue[M.step]=nextVariant(M.q); showQuestion(M.queue[M.step]) },1700);
+}
+async function advance(){
+  const run=M, k=M.step, from=stand(k), to=stand(k+1);
+  M.step++;
+  await new Promise(r=>tween(1.3,t=>rig.position.lerpVectors(from,to,ease(t)),r));
+  if(M!==run) return;
+  const ny=yawOf(dirOf(M.step));
+  if(Math.abs(Math.atan2(Math.sin(ny-rig.rotation.y),Math.cos(ny-rig.rotation.y)))>.01){ await fadeTo(1,.18); rig.rotation.y=ny; yaw=0; pitch=0; await fadeTo(0,.22) }
+  if(M!==run) return;
+  if(M.step>=STEPS) finish(); else { M.msg=''; showQuestion(M.queue[M.step]) }
+}
+async function startJourney(table){
+  M={table,queue:makeQueue(table),step:0,score:0,wrong:0,correct:0,streak:0,bestStreak:0,start:0,targets:null,gate:null,done:false,msg:'',settings:{mode:S.mode,diff:S.diff}};
+  buildMaze();
+  await fadeTo(1,.35);
+  hall.visible=false; maze.visible=true; hud.visible=true;
+  rig.position.copy(stand(0)); rig.rotation.y=yawOf(dirOf(0)); yaw=0; pitch=0;
+  showQuestion(M.queue[0]);
+  await fadeTo(0,.35);
+  M.start=now(); M.qStart=now();
+}
+function finish(){
+  M.done=true; M.time=now()-M.start; M.locked=true; sfx.win();
+  const run=M, name=playerName(), d=DIFF[run.settings.diff];
+  const g=new THREE.Group(); g.position.copy(edgeP(STEPS)); g.rotation.y=yawOf(dirOf(STEPS)); maze.add(g); M.gate=g;
+  let saved='Saving score…';
+  const res=label(3.6,2.3,(x,w,h)=>{ rr(x,6,6,w-12,h-12,40); x.fillStyle='rgba(8,30,34,.93)'; x.fill(); x.lineWidth=7; x.strokeStyle='#f4b860'; x.stroke();
+    txt(x,'Journey complete!',w/2,h*.13,h*.11,'#f4b860');
+    txt(x,`${name} · ${run.table?run.table+' times table':'Mixed 2–20'} · ${d.label} · ${run.settings.mode==='order'?'In order':'Random'}`,w/2,h*.26,h*.055,'#fdf6e3',600);
+    const acc=Math.round(STEPS/(STEPS+run.wrong)*100);
+    [['Score',String(run.score)],['Time',fmtTime(run.time)],['Accuracy',acc+'%'],['Best streak',String(run.bestStreak)]].forEach(([l,v],i)=>{
+      const cx=w*(.14+i*.24); txt(x,v,cx,h*.47,h*.13,'#fdf6e3'); txt(x,l,cx,h*.6,h*.05,'rgba(253,246,227,.7)',600) });
+    txt(x,saved,w/2,h*.73,h*.05,'#7CFFB2',600) },200);
+  res.position.set(0,2.15,.6); g.add(res);
+  const again=button(1.2,.32,'Play again',null,()=>{ const t=run.table; backToHall(true).then(()=>{ S.busy=true; startJourney(t) }) });
+  const back=button(1.2,.32,'Back to hall',null,()=>backToHall());
+  again.position.set(-.7,.72,.62); back.position.set(.7,.72,.62); g.add(again,back);
+  for(let i=0;i<6;i++) setTimeout(()=>burst(g.localToWorld(new THREE.Vector3(randInt(-2,2),3+Math.random(),.5)),hueCol(i,6,60),60,3),i*220);
+  hudPanel.userData.redraw();
+  saveRun(name,run.score,run.time).then(where=>{ saved=where==='shared'?'Saved to the shared leaderboard':'Saved on this device'; res.userData.redraw() });
+}
+async function backToHall(quick){
+  await fadeTo(1,quick?.2:.3);
+  if(M){ clearGate(); } M=null;
+  dropHits(maze); maze.clear(); maze.visible=false; hud.visible=false; hall.visible=true;
+  rig.position.set(0,0,0); rig.rotation.y=0; yaw=0; pitch=0;
+  doors.forEach(d=>d.userData.reset()); S.busy=false; boardPanel.userData.redraw();
+  if(!quick) await fadeTo(0,.3); else fade.material.opacity=0;
+}
+
+/* ---------- menu & XR ---------- */
+function showMenu(on){ $('menu').hidden=!on; $('menuBtn').hidden=on||renderer.xr.isPresenting }
+$('menuBtn').onclick=()=>showMenu(true);
+$('screenBtn').onclick=()=>{ au(); saveSettings(); consoleBg.userData.redraw(); showMenu(false) };
+$('screenBtn').disabled=false;
+$('vrNote').textContent='';
+let xrSession=null;
+async function enterVR(){
+  au(); saveSettings(); consoleBg.userData.redraw();
+  try{
+    xrSession=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});
+    xrSession.addEventListener('end',()=>{ xrSession=null; camera.position.set(0,1.6,0); showMenu(true); $('vrBtn').textContent='Enter VR' });
+    await renderer.xr.setSession(xrSession);
+    showMenu(false); $('menuBtn').hidden=true;
+  }catch(e){ $('vrNote').textContent='VR could not start in this view. Open this page by itself in the Meta Quest Browser (not inside another app), then press Enter VR.'; console.warn(e) }
+}
+$('vrBtn').onclick=()=>{ if(xrSession) xrSession.end(); else enterVR() };
+(async()=>{
+  let ok=false; try{ ok=!!navigator.xr&&await navigator.xr.isSessionSupported('immersive-vr') }catch{}
+  const b=$('vrBtn'); b.disabled=!ok; b.textContent=ok?'Enter VR':'VR not available here';
+  if(!ok) $('vrNote').textContent='No VR headset found in this browser. On Quest 2, open this page in the Meta Quest Browser. You can still play on screen.';
+})();
+window.claude?.hot?.snapshot?.(()=>({name:$('name').value,mode:S.mode,diff:S.diff}));
+window.claude?.hot?.ready?.(d=>{ if(d&&typeof d.name==='string'){ $('name').value=d.name; if(d.mode) S.mode=d.mode; if(d.diff in DIFF) S.diff=d.diff; syncUI() } });
+
+/* ---------- loop ---------- */
+const clock=new THREE.Clock(); let T=0, hudT=0, qT=0, hovered=new Set();
+renderer.setAnimationLoop(()=>{
+  const dt=Math.min(clock.getDelta(),.05); T+=dt;
+  for(let i=tweens.length;i--;){ const w=tweens[i]; w.t+=dt; const k=Math.min(1,w.t/w.d); w.up(k); if(k>=1){ tweens.splice(i,1); w.done?.() } }
+  const xr=renderer.xr.isPresenting;
+  if(!xr) camera.rotation.set(pitch,yaw,0);
+  // hover
+  const nowHov=new Set();
+  if(xr){ ctrls.forEach(c=>{ if(!c.userData.src){ c.userData.dot.visible=false; return }
+      aimCtrl(c); const h=pick(); c.userData.dot.visible=!!h;
+      if(h){ c.userData.dot.position.copy(h.point); c.userData.line.scale.z=h.distance; nowHov.add(h.object.userData.hover) } else c.userData.line.scale.z=10 }) }
+  else if(mouseIn&&!drag&&$('menu').hidden){ raycaster.setFromCamera(ndc,camera); const h=pick(); if(h) nowHov.add(h.object.userData.hover) }
+  hovered.forEach(f=>{ if(!nowHov.has(f)) f?.(false) }); nowHov.forEach(f=>{ if(!hovered.has(f)) f?.(true) }); hovered=nowHov;
+  canvas.style.cursor=nowHov.size?'crosshair':'grab';
+  // game tick
+  if(M&&!M.done){
+    const d=DIFF[M.settings.diff];
+    if(M.targets&&d.drift&&!M.locked) M.targets.forEach(t=>t.group.position.x=t.baseX+Math.sin(T*1.5+t.phase)*.35);
+    if(M.targets&&d.limit&&!M.locked&&M.start&&now()-M.qStart>d.limit){ M.locked=true; wrong(null,null,`Time's up: ${M.info.eq}. New question!`) }
+    if((qT+=dt)>.1&&M.qp&&d.limit){ qT=0; M.qp.userData.redraw() }
+  }
+  if(M&&(hudT+=dt)>.2){ hudT=0; hudPanel.userData.redraw() }
+  for(let i=parts.length;i--;){ const p=parts[i]; p.life-=dt; const a=p.pts.geometry.attributes.position;
+    p.v.forEach((v,j)=>{ v.y-=6*dt; a.array[j*3]+=v.x*dt; a.array[j*3+1]+=v.y*dt; a.array[j*3+2]+=v.z*dt }); a.needsUpdate=true;
+    p.pts.material.opacity=Math.max(0,p.life); if(p.life<=0){ scene.remove(p.pts); p.pts.geometry.dispose(); p.pts.material.dispose(); parts.splice(i,1) } }
+  renderer.render(scene,camera);
+});
+</script>
+</body>
+</html>
